@@ -169,11 +169,11 @@ private final class FailingDictation {
     #expect(off.store.list().isEmpty)
 }
 
-@Test @MainActor func quittingDuringTheUndoWindowDoesNotKeepACancelledDictation() async throws {
+@Test @MainActor func quittingAfterCancellingDoesNotKeepTheDictation() async throws {
     let dictation = try FailingDictation()
     try dictation.start()
     dictation.model.cancelRecording()
-    #expect(dictation.model.canUndoCancellation)
+    #expect(dictation.model.phase == .idle)
 
     dictation.model.keepDictationForQuit()
     dictation.model.discardRecording()
@@ -395,7 +395,7 @@ private let megabyte: UInt64 = 1_000_000
     dictation.model.retryFailure()
     #expect(dictation.model.phase == .transcribing)
     dictation.model.cancelRecording()
-    #expect(dictation.model.canUndoCancellation)
+    #expect(dictation.model.phase == .idle)
     try await Task.sleep(for: .milliseconds(200))
 
     #expect(dictation.model.failure == nil)

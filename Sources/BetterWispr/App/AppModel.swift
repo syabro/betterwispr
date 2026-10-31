@@ -1177,16 +1177,7 @@ final class AppModel {
     func cancelRecording() {
         guard isBusy else { return }
         Logger(subsystem: "org.betterwispr.app", category: "Dictation").notice("Dictation cancelled: recording=\(self.phase == .recording)")
-        let recoverable: DictationRecording?
-        if phase == .recording, let audio = try? recorder.stop() {
-            let recording = sessionRecording(audio)
-            recoverable = audio.hasSpeech ? recording : nil
-        } else {
-            recoverable = activeRecording
-        }
         discardRecording()
-        cancelledRecording = recoverable
-        present(.cancelled, for: Self.cancellationSeconds)
         playFeedback(.cancelled)
     }
 

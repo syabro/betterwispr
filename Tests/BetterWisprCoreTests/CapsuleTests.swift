@@ -162,8 +162,7 @@ import Testing
     model.shortcutReleased()
     #expect(model.phase == .preparing)
     model.cancelRecording()
-    #expect(model.phase == .cancelled && !model.canUndoCancellation)
-    #expect(model.cardDeadline != nil)
+    #expect(model.phase == .idle && model.cardDeadline == nil)
 
     model.shortcutPressed()
     model.cancelRecording()
@@ -173,7 +172,7 @@ import Testing
     #expect(model.cardDeadline == nil)
 }
 
-@Test @MainActor func cancellationUndoOwnsAudioUntilDismissalAndNeverDeliversStaleWork() async throws {
+@Test @MainActor func cancellingATranscriptionGoesIdleWithoutACardAndDeletesItsAudio() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -191,43 +190,11 @@ import Testing
     model.transcribe(try #require(recording))
     recording = nil
     model.cancelRecording()
-    #expect(model.canUndoCancellation)
-    #expect(FileManager.default.fileExists(atPath: url.path))
-    model.settings.language = "hi"
-    #expect(retained?.settings.language == "auto")
-
-    model.undoCancellation()
-    #expect(model.phase == .transcribing && !model.canUndoCancellation)
-    #expect(model.cardDeadline == nil)
-    model.undoCancellation()
-    model.cancelRecording()
-    #expect(model.canUndoCancellation)
-    model.dismissCard()
-    model.undoCancellation()
-    #expect(model.phase == .idle && !model.canUndoCancellation)
+    #expect(model.phase == .idle && !model.canUndoCancellation && model.cardDeadline == nil)
     try await Task.sleep(for: .milliseconds(100))
     #expect(retained == nil)
     #expect(!FileManager.default.fileExists(atPath: url.path))
     #expect(model.history.isEmpty && model.partialTranscript.isEmpty)
-
-    model.toggleRecording()
-    model.cancelRecording()
-    model.phase = .recording
-    try await Task.sleep(for: .seconds(AppModel.cancellationSeconds + 0.1))
-    #expect(model.phase == .recording)
-    model.discardRecording()
-
-    try Data("synthetic expired undo check".utf8).write(to: url)
-    model.transcribe(DictationRecording(
-        audio: RecordedAudio(url: url, duration: 1, hasSpeech: true), model: model.selectedModel,
-        settings: model.settings, vocabulary: [], target: nil))
-    model.cancelRecording()
-    #expect(model.canUndoCancellation)
-    try await Task.sleep(for: .seconds(AppModel.cancellationSeconds + 0.1))
-    #expect(model.phase == .idle && !model.canUndoCancellation)
-    #expect(!FileManager.default.fileExists(atPath: url.path))
-    model.undoCancellation()
-    #expect(model.phase == .idle)
 }
 
 @Test @MainActor func cancelShortcutArmsOnceWhenADictationTurnsBusyAndDisarmsOnceWhenItStops() throws {
@@ -253,10 +220,9 @@ import Testing
         audio: RecordedAudio(url: url, duration: 1, hasSpeech: true), model: model.selectedModel,
         settings: model.settings, vocabulary: [], target: nil))
     model.cancelRecording()
-    model.undoCancellation()
     model.discardRecording()
     model.dismissCard()
-    #expect(armed == [true, false, true, false, true, false])
+    #expect(armed == [true, false, true, false])
 }
 
 @Test @MainActor func darkIsTheDefaultThemeAndEachThemeSetsTheAppAppearance() throws {
