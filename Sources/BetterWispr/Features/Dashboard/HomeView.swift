@@ -15,19 +15,6 @@ struct HomeView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionHeader(title: L10n.tr("Usage")) {
-                        if !model.history.isEmpty { PageLink(title: L10n.tr("Insights")) { model.selectedPage = .insights } }
-                    }
-                    UsageStats(history: model.history)
-                    if !model.settings.saveHistory && !model.history.isEmpty {
-                        Text(L10n.tr("History is off, so new dictations are not counted."))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: L10n.tr("Recent")) {
                         if !model.history.isEmpty { PageLink(title: L10n.tr("View all %@", String(model.history.count.formatted()))) { model.selectedPage = .history } }
                     }
