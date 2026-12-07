@@ -96,6 +96,8 @@ final class DictationRecording {
     let context: Task<DictationContext, Never>?
     /// Shift was held when the dictation started or finished, or no rule and no recognized prompt matched, so the send is skipped.
     let holdsBackReturn: Bool
+    /// Finished with Return, so Return follows the paste in any app.
+    let pressesReturn: Bool
     /// The app whose pending Return this dictation took over; its text follows the text pasted there just before.
     let continuesIn: pid_t?
     /// Pieces recognized, and edits started, while recording.
@@ -105,7 +107,7 @@ final class DictationRecording {
 
     init(audio: RecordedAudio, model: SpeechModel, settings: AppSettings, vocabulary: [VocabularyEntry],
          target: NSRunningApplication?, targetElement: AXUIElement? = nil, mode: WritingMode? = nil, format: DictationFormat? = nil,
-         context: Task<DictationContext, Never>? = nil, holdsBackReturn: Bool = false, continuesIn: pid_t? = nil) {
+         context: Task<DictationContext, Never>? = nil, holdsBackReturn: Bool = false, pressesReturn: Bool = false, continuesIn: pid_t? = nil) {
         self.audio = audio
         self.model = model
         self.settings = settings
@@ -116,6 +118,7 @@ final class DictationRecording {
         self.format = format
         self.context = context
         self.holdsBackReturn = holdsBackReturn
+        self.pressesReturn = pressesReturn
         self.continuesIn = continuesIn
     }
 
@@ -170,6 +173,7 @@ final class AppModel {
                 if !phase.isBusy { syncShiftShortcut() }
             }
             if phase.armsCancelShortcut != oldValue.armsCancelShortcut { onBusyChange?(phase.armsCancelShortcut) }
+            if (phase == .recording) != (oldValue == .recording) { armReturnShortcut(phase == .recording) }
             switch (oldValue == .recording, phase == .recording) {
             case (false, true) where settings.muteOtherAppsWhileDictating && meetings.capturingID == nil: mediaPauser.muteOtherApps()
             case (true, false): mediaPauser.unmuteOtherApps()
@@ -240,6 +244,7 @@ final class AppModel {
     @ObservationIgnored private let customCancelShortcut = GlobalShortcut(id: 3)
     @ObservationIgnored private let selectedTextShortcut = GlobalShortcut(id: 4)
     @ObservationIgnored private let formatShortcut = GlobalShortcut(id: 5)
+    @ObservationIgnored private let returnShortcut = GlobalShortcut(id: 6)
     @ObservationIgnored private var styleExampleStore: StyleExampleStore?
     /// The user's edits of formatted dictations; nil while the saved examples can't be read, so they are left untouched.
     private(set) var styleExamples: StyleExamples?
@@ -364,6 +369,7 @@ final class AppModel {
         selectedTextShortcut.onPress = { [weak self] in self?.cleanUpSelectedText() }
         formatShortcut.onPress = { [weak self] in self?.shortcutPressed(formatting: true) }
         formatShortcut.onRelease = { [weak self] in self?.shortcutReleased() }
+        returnShortcut.onPress = { [weak self] in self?.finishRecording(pressingReturn: true) }
         onBusyChange = { [weak self] busy in self?.armCancelShortcut(busy) }
         warmUpSelectedModel()
         let warmUpAfterWake: @Sendable (Notification) -> Void = { [weak self] _ in
@@ -444,6 +450,12 @@ final class AppModel {
         }
     }
 
+    /// Return finishes a dictation and sends it, so it is taken from other apps only while recording.
+    private func armReturnShortcut(_ recording: Bool) {
+        guard startsServices else { return }
+        if recording { returnShortcut.register(keyCode: UInt32(kVK_Return), modifiers: activeShortcut.cancelModifiers) } else { returnShortcut.unregister() }
+    }
+
     func changeShortcut(_ shortcut: DictationShortcut) {
         guard !isBusy else { return }
         if shortcut == settings.cancelShortcut || shortcut == settings.selectedTextShortcut || shortcut == settings.formatShortcut {
@@ -511,18 +523,21 @@ final class AppModel {
 
     /// Waits for the paste and any takeover by a new dictation, then posts the key the target still asks for, if any.
     func pressSendKey(in app: NSRunningApplication, after delay: Duration, using paste: FocusedAppIntegration,
-                      otherwise notSent: @escaping () -> Void,
+                      otherwise notSent: @escaping () -> Void, pressing requested: SendKeystroke? = nil,
                       resolving resolve: @escaping @MainActor (NSRunningApplication, AppSettings) async -> SendKeystroke? = SendAfterPaste.keystroke) {
         pendingReturnApp = app.processIdentifier
         pendingNotSent = notSent
-        phase = .sending
-        cardDuration = delay / .seconds(1)
-        cardDeadline = Date().addingTimeInterval(cardDuration)
+        // Return was pressed on purpose, so no countdown asks whether to send.
+        if requested == nil {
+            phase = .sending
+            cardDuration = delay / .seconds(1)
+            cardDeadline = Date().addingTimeInterval(cardDuration)
+        }
         pendingReturn = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             let settings = self.settings
-            let keystroke = settings.sendsAfterPaste ? await resolve(app, settings) : nil
+            let keystroke = if let requested { requested } else if settings.sendsAfterPaste { await resolve(app, settings) } else { SendKeystroke?.none }
             guard !Task.isCancelled else { return }
             self.pendingReturn = nil
             self.pendingNotSent = nil
@@ -863,7 +878,7 @@ final class AppModel {
         liveTranscript = LiveTranscript()
     }
 
-    private func finishRecording() {
+    private func finishRecording(pressingReturn: Bool = false) {
         guard phase == .recording else { return }
         ticker?.cancel()
         ticker = nil
@@ -876,9 +891,9 @@ final class AppModel {
         let targetElement = targetElement
         let mode = writingMode
         let format = dictationFormat
-        let shiftHoldsBack = holdsBackReturn || shiftHeld
+        let shiftHoldsBack = !pressingReturn && (holdsBackReturn || shiftHeld)
         let continuesIn = continuesIn
-        updateSendKeystroke(holdingBack: shiftHoldsBack)
+        if pressingReturn { sendKeystroke = .return } else { updateSendKeystroke(holdingBack: shiftHoldsBack) }
         let context = dictationContext.take()
         let live = live
         let stoppedAt = ContinuousClock.now
@@ -915,7 +930,7 @@ final class AppModel {
                 }
                 self.playFeedback(.finished)
                 var holdsBackReturn = shiftHoldsBack
-                if settings.sendsAfterPaste, !holdsBackReturn {
+                if settings.sendsAfterPaste, !holdsBackReturn, !pressingReturn {
                     // Checked afresh as the dictation ends, since the field may have changed since the last check.
                     holdsBackReturn = if let target { await SendAfterPaste.keystroke(for: target, settings: settings) == nil } else { true }
                     guard self.generation == token else { return }
@@ -923,7 +938,7 @@ final class AppModel {
                 }
                 let recording = DictationRecording(audio: audio, model: model, settings: settings,
                                                    vocabulary: entries, target: target, targetElement: targetElement, mode: mode, format: format, context: context,
-                                                   holdsBackReturn: holdsBackReturn, continuesIn: continuesIn)
+                                                   holdsBackReturn: holdsBackReturn, pressesReturn: pressingReturn, continuesIn: continuesIn)
                 recording.streamed = streamed
                 recording.stoppedAt = stoppedAt
                 self.transcribe(recording)
@@ -1075,7 +1090,7 @@ final class AppModel {
                 if writingSettings.saveHistory {
                     do { try self.addToHistory(transcript) } catch { persistenceWarning = error.localizedDescription }
                 }
-                let returnDelay = recording.settings.sendsAfterPaste && !recording.holdsBackReturn ? recording.settings.sendDelay : nil
+                let returnDelay = recording.pressesReturn || (recording.settings.sendsAfterPaste && !recording.holdsBackReturn) ? recording.settings.sendDelay : nil
                 let paste = FocusedAppIntegration(keepsCopy: writingSettings.copyToClipboard, expectedFocus: recording.targetElement)
                 let integration: (any TextOutputIntegration)? = writingSettings.autoPaste
                     ? paste : writingSettings.copyToClipboard ? ClipboardIntegration() : nil
@@ -1117,7 +1132,8 @@ final class AppModel {
                             }
                         }
                         if let returnDelay, let app = recording.target {
-                            self.pressSendKey(in: app, after: returnDelay, using: paste, otherwise: watchCorrections)
+                            self.pressSendKey(in: app, after: returnDelay, using: paste, otherwise: watchCorrections,
+                                              pressing: recording.pressesReturn ? .return : nil)
                         } else {
                             watchCorrections()
                         }

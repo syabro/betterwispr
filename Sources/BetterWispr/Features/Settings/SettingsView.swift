@@ -162,19 +162,18 @@ struct SettingsView: View {
                     SettingToggle(L10n.tr("Send to Claude"), caption: L10n.tr("Press Return after pasting into Claude Desktop, or into Claude Code in the VS Code panel, Terminal or iTerm2. Elsewhere, text is only pasted. Hold Shift to paste only. Return also answers a Claude Code question, such as a permission prompt."), isOn: sendToClaude)
                         .task(id: permissionCheck) { await loadTerminals() }
                         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in permissionCheck += 1 }
-                    if model.settings.sendsAfterPaste {
-                        RowDivider()
-                        SettingRow(L10n.tr("Wait before sending"), caption: L10n.tr("The capsule counts down before the send key. Dictate again during it to add more, and the next dictation sends both, or click Don’t send.")) {
-                            Picker(L10n.tr("Wait before sending"), selection: setting(\.sendDelayMilliseconds)) {
-                                ForEach(ClaudePrompt.delayChoices, id: \.self) { milliseconds in
-                                    let label = milliseconds < 1_000 ? L10n.tr("%@ ms", String(milliseconds)) : L10n.tr("%ld seconds", milliseconds / 1_000)
-                                    Text(milliseconds == ClaudePrompt.defaultDelay ? L10n.tr("%@ (default)", String(label)) : label)
-                                        .tag(milliseconds == ClaudePrompt.defaultDelay ? Int?.none : Optional(milliseconds))
-                                }
+                    // Shown even with sending off, since Return finishing a dictation always sends.
+                    RowDivider()
+                    SettingRow(L10n.tr("Wait before sending"), caption: L10n.tr("The capsule counts down before the send key. Dictate again during it to add more, and the next dictation sends both, or click Don’t send.")) {
+                        Picker(L10n.tr("Wait before sending"), selection: setting(\.sendDelayMilliseconds)) {
+                            ForEach(ClaudePrompt.delayChoices, id: \.self) { milliseconds in
+                                let label = milliseconds < 1_000 ? L10n.tr("%@ ms", String(milliseconds)) : L10n.tr("%ld seconds", milliseconds / 1_000)
+                                Text(milliseconds == ClaudePrompt.defaultDelay ? L10n.tr("%@ (default)", String(label)) : label)
+                                    .tag(milliseconds == ClaudePrompt.defaultDelay ? Int?.none : Optional(milliseconds))
                             }
-                            .labelsHidden()
-                            .fixedSize()
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
                     if model.settings.sendToClaude {
                         ForEach(terminals, id: \.bundleID) { terminal in

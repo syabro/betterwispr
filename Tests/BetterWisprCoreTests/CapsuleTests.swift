@@ -379,6 +379,28 @@ func pendingSendStaysCancellableThroughTheFinalPromptCheck(delay: Duration) asyn
     #expect(model.phase == .idle && notSent == 1)
 }
 
+@Test @MainActor func finishingWithReturnSendsWithoutAskingTheAppRules() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let model = AppModel(store: LocalStore(directory: folder), startsServices: false)
+    model.settings.soundEffects = false
+    model.settings.sendToClaude = true
+    var resolved = false
+    var notSent = 0
+    model.pressSendKey(in: .current, after: .milliseconds(20), using: FocusedAppIntegration(keepsCopy: false),
+                       otherwise: { notSent += 1 }, pressing: .return, resolving: { _, _ in
+        resolved = true
+        return nil
+    })
+    #expect(model.phase == .idle)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while notSent == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    // The test runner isn't the frontmost app, so the key isn't posted and the paste is reported as not sent.
+    #expect(!resolved)
+    #expect(notSent == 1)
+    #expect(model.phase != .sending)
+}
+
 @Test @MainActor func selectedTextCleanupHoldsBackAPendingSendBeforeStarting() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

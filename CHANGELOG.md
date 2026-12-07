@@ -4,6 +4,11 @@ All notable changes to BetterWispr are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). The current version lives in `VERSION`.
 
+## [Unreleased]
+
+### Added
+- Press Return while dictating to finish and send. BetterWispr pastes the text and presses Return after Wait before sending, in any app, without Send to Claude or a send key. Finishing with your shortcut or ✓ still only pastes, unless sending is set up for that app. Return is taken from other apps only while you speak. Wait before sending now shows in Settings even when sending is off.
+
 ## [0.1.6] - 2026-11-13
 
 ### Added
