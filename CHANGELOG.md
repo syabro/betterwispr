@@ -8,6 +8,7 @@ All notable changes to BetterWispr are listed here. The format follows
 
 ### Added
 - Press Return while dictating to finish and send. BetterWispr pastes the text and presses Return after Wait before sending, in any app, without Send to Claude or a send key. Finishing with your shortcut or ✓ still only pastes, unless sending is set up for that app. Return is taken from other apps only while you speak. Wait before sending now shows in Settings even when sending is off.
+- Copy Last Dictation in the menu bar menu. It copies the newest dictation from History to the clipboard. It is greyed out when History is empty.
 
 ## [0.1.6] - 2026-11-13
 

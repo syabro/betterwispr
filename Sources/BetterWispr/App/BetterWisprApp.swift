@@ -93,6 +93,8 @@ private struct MenuContents: View {
             guard model.meetings.capturingID == nil else { return model.meetings.stop() }
             model.startNotetaker()
         }
+        Button(L10n.tr("Copy Last Dictation")) { if let last = model.history.first { model.copyTranscript(last) } }
+            .disabled(model.history.isEmpty)
         Divider()
         Picker(L10n.tr("Model"), selection: Binding(
             get: { model.selectedModel.id },

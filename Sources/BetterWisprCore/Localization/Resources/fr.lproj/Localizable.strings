@@ -249,6 +249,7 @@
 "Copy dictation" = "Copier la dictée";
 "Copy instead" = "Copier uniquement";
 "Copy instead leaves the text on your clipboard." = "Copier uniquement laisse le texte dans le presse-papiers.";
+"Copy Last Dictation" = "Copier la dernière dictée";
 "Copy notes and transcript" = "Copier les notes et la transcription";
 "Copy text" = "Copier le texte";
 "Copy the whole transcript" = "Copier toute la transcription";
