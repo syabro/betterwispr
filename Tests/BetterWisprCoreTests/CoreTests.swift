@@ -210,6 +210,12 @@ func standaloneModifiersRoundTripThroughSettings(keyCode: UInt32) throws {
     #expect(!DictationShortcut.optionSpace.isModifierOnly)
 }
 
+@Test func onlyParakeetRestoresYoInDictation() {
+    let raw = "Ч<unk> ещ<unk> на <unk>лке?"
+    #expect(SpeechEngine.parakeet.correctDictation(raw) == "Чё ещё на ёлке?")
+    #expect(SpeechEngine.whisperKit.correctDictation(raw) == raw)
+}
+
 @Test func cleanerDropsMidSentenceFillersAndKeepsPrecedingPunctuation() {
     #expect(TranscriptCleaner.clean("The tests passed, uh, so merge it um now", language: "en")
             == "The tests passed, so merge it now")

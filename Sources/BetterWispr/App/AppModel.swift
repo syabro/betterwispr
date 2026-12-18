@@ -846,7 +846,8 @@ final class AppModel {
 
     /// The text the editor receives for recognized speech when cleanup is on and no mode was triggered by voice; matches `transcribe`.
     private static func prepared(_ raw: String, settings: AppSettings, entries: [VocabularyEntry], language: String?) -> String {
-        let recognized = settings.chineseScript?.convert(raw, language: language) ?? raw
+        let corrected = SpeechEngine.parakeet.correctDictation(raw)
+        let recognized = settings.chineseScript?.convert(corrected, language: language) ?? corrected
         let heard = VocabularyProcessor.correctedCommands(entries, in: TranscriptCleaner.clean(recognized, language: language))
         let digits = settings.writesNumbersAsDigits
         let spoken = language == nil || language?.hasPrefix("en") == true ? VoiceCommands.apply(heard.text, digits: digits) : heard.text
@@ -1021,7 +1022,8 @@ final class AppModel {
                 Logger(subsystem: "org.betterwispr.app", category: "DictationTiming").notice("Recognition completed: elapsed=\(String(describing: recognitionStarted.duration(to: .now)), privacy: .public) pieces=\(pieces.count) empty=\(raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)")
                 try Task.checkCancellation()
                 guard self.generation == token else { return }
-                let recognized = recording.settings.chineseScript?.convert(raw, language: language) ?? raw
+                let corrected = model.engine.correctDictation(raw)
+                let recognized = recording.settings.chineseScript?.convert(corrected, language: language) ?? corrected
                 let lightlyCleaned = TranscriptCleaner.clean(recognized, language: language)
                 let trigger = recording.settings.modes.match(transcript: lightlyCleaned)
                 let mode = trigger?.mode ?? recording.mode

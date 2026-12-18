@@ -3,6 +3,10 @@ import Foundation
 
 public enum SpeechEngine: String, Codable, Sendable {
     case apple, whisperKit, parakeet, cohere, api, codex
+
+    public func correctDictation(_ text: String) -> String {
+        self == .parakeet ? text.replacingOccurrences(of: "<unk>", with: "ё") : text
+    }
 }
 
 public enum SpeechProcessingLocation: Sendable {
