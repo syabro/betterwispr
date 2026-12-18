@@ -53,7 +53,7 @@ struct BetterWisprApp: App {
             Label {
                 Text("BetterWispr")
             } icon: {
-                if delegate.model.phase == .recording {
+                if delegate.model.settings.hideCapsuleWhileDictating && delegate.model.phase == .recording {
                     Image(systemName: "mic.fill")
                 } else {
                     Image(nsImage: BrandGlyph.menuBarImage)
