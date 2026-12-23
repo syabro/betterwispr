@@ -118,7 +118,7 @@ extension AppModel {
 
 @MainActor
 final class CapsuleController {
-    private let panel: NSPanel
+    private var panel: NSPanel
     private let model: AppModel
     private let hover = CapsuleHover()
     private let content: CapsuleHostingView
@@ -127,17 +127,7 @@ final class CapsuleController {
     init(model: AppModel) {
         self.model = model
         content = CapsuleHostingView(model: model, hover: hover)
-        panel = RecordingPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 240),
-                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.hidesOnDeactivate = false
-        panel.acceptsMouseMovedEvents = true
-        panel.isReleasedWhenClosed = false
+        panel = Self.makePanel()
         panel.contentView = content
         NotificationCenter.default.addObserver(self, selector: #selector(reposition),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -184,9 +174,35 @@ final class CapsuleController {
     }
 
     func show() {
+        if !panel.isVisible { replacePanel() }
         reposition()
         content.trackPointer()
         panel.orderFrontRegardless()
+    }
+
+    /// macOS can leave a long-lived hidden panel on a single desktop despite `.canJoinAllSpaces`,
+    /// and showing it again does not bring the others back. A new panel joins every desktop.
+    private func replacePanel() {
+        panel.contentView = nil
+        panel.close()
+        panel = Self.makePanel()
+        panel.contentView = content
+        panel.ignoresMouseEvents = !hover.isHovering
+    }
+
+    private static func makePanel() -> NSPanel {
+        let panel = RecordingPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 240),
+                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.acceptsMouseMovedEvents = true
+        panel.isReleasedWhenClosed = false
+        return panel
     }
 
     @objc private func reposition() {
