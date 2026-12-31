@@ -58,7 +58,8 @@ extension DictationContext {
 
     /// The clipboard's plain text, or nil when a password manager or another app marked it secret or temporary.
     static func clipboardText(_ pasteboard: NSPasteboard) -> String? {
-        guard let types = pasteboard.types, !types.contains(where: secretTypes.contains) else { return nil }
+        guard let types = pasteboard.types,
+              types.contains(FocusedAppIntegration.restoredType) || !types.contains(where: secretTypes.contains) else { return nil }
         return pasteboard.string(forType: .string)
     }
 

@@ -46,3 +46,38 @@ import Testing
     #expect(snapshot.first?.string(forType: .string) == "Hello")
     #expect(snapshot.first?.data(forType: .rtf) == rich)
 }
+
+@MainActor
+@Test func pastingKeepsTheDictationAndTheRestoredClipboardOutOfClipboardHistory() {
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    pasteboard.setString("Copied by the user", forType: .string)
+
+    for _ in 1...2 {
+        let previous = FocusedAppIntegration.clipboardItems(pasteboard, pending: nil)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([FocusedAppIntegration.temporaryItem("Dictated")])
+        #expect(pasteboard.string(forType: .string) == "Dictated")
+        #expect(pasteboard.types?.contains(transient) == true)
+        #expect(DictationContext.clipboardText(pasteboard) == nil)
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects(FocusedAppIntegration.restorableItems(previous))
+        #expect(pasteboard.types?.contains(transient) == true)
+        #expect(DictationContext.clipboardText(pasteboard) == "Copied by the user")
+    }
+}
+
+@MainActor
+@Test func restoringASecretClipboardKeepsItSecret() {
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.setString("hunter2", forType: .string)
+    pasteboard.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+    let previous = FocusedAppIntegration.clipboardItems(pasteboard, pending: nil)
+    pasteboard.clearContents()
+    pasteboard.writeObjects(FocusedAppIntegration.restorableItems(previous))
+    #expect(pasteboard.string(forType: .string) == "hunter2")
+    #expect(DictationContext.clipboardText(pasteboard) == nil)
+}

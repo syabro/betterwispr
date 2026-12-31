@@ -48,19 +48,24 @@ public struct FocusedAppIntegration: TextOutputIntegration {
         let previousItems = Self.clipboardItems(pasteboard, pending: Self.pendingRestore?.contents)
         Self.pendingRestore?.task.cancel()
         Self.pendingRestore = nil
-        _ = try await ClipboardIntegration().deliver(text, to: target)
+        if keepsCopy {
+            _ = try await ClipboardIntegration().deliver(text, to: target)
+        } else {
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects([Self.temporaryItem(text)]) else { throw OutputError.clipboard }
+        }
         let ourChange = pasteboard.changeCount
         let isScreenSharing = target.bundleIdentifier == Self.screenSharing
         if isScreenSharing, !(await Self.sendClipboard(through: target, while: {
             !Task.isCancelled && pasteboard.changeCount == ourChange
                 && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
                 && Self.focusMatches(expectedFocus, current: Self.focusedElement(in: target))
-        })) { return .copiedForManualPaste }
+        })) { return try await leaveForManualPaste(text, ifUnchangedSince: ourChange) }
         try Task.checkCancellation()
         guard pasteboard.changeCount == ourChange,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
               Self.focusMatches(expectedFocus, current: Self.focusedElement(in: target)),
-              let events = Self.pasteKeystroke() else { return .copiedForManualPaste }
+              let events = Self.pasteKeystroke() else { return try await leaveForManualPaste(text, ifUnchangedSince: ourChange) }
         for event in events { event.postToPid(target.processIdentifier) }
         if !keepsCopy, !isScreenSharing {
             Self.pendingRestore = ((previousItems, ourChange), Task {
@@ -70,11 +75,17 @@ public struct FocusedAppIntegration: TextOutputIntegration {
                 Self.pendingRestore = nil
                 if pasteboard.changeCount == ourChange {
                     pasteboard.clearContents()
-                    if !previousItems.isEmpty { _ = pasteboard.writeObjects(previousItems) }
+                    if !previousItems.isEmpty { _ = pasteboard.writeObjects(Self.restorableItems(previousItems)) }
                 }
             })
         }
         return .pasted(into: target.localizedName ?? L10n.tr("your app"))
+    }
+
+    /// Replaces the temporary copy with a regular one, unless something else was copied meanwhile.
+    private func leaveForManualPaste(_ text: String, ifUnchangedSince change: Int) async throws -> OutputResult {
+        if !keepsCopy, NSPasteboard.general.changeCount == change { _ = try await ClipboardIntegration().deliver(text, to: nil) }
+        return .copiedForManualPaste
     }
 
     /// Posts `keystroke` to `target` only while it is still the frontmost app with the field the dictation started in.
@@ -226,6 +237,28 @@ public struct FocusedAppIntegration: TextOutputIntegration {
     /// Whether a send may fire: Send to Claude needs a recorded field to compare, while a rule also accepts an app that exposed none.
     static func sendFocusMatches(_ expected: AXUIElement?, current: AXUIElement?, requiringRecorded: Bool) -> Bool {
         (expected != nil || !requiringRecorded) && focusMatches(expected, current: current)
+    }
+
+    /// Clipboard history apps skip items carrying this marker, see nspasteboard.org.
+    nonisolated static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    /// Tells our own clipboard reader that the transient marker is ours and the contents are what the user copied.
+    nonisolated static let restoredType = NSPasteboard.PasteboardType("org.betterwispr.RestoredType")
+
+    static func temporaryItem(_ text: String) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: transientType)
+        return item
+    }
+
+    /// Marks the user's earlier clipboard so putting it back does not add a second history entry.
+    static func restorableItems(_ items: [NSPasteboardItem]) -> [NSPasteboardItem] {
+        guard !items.contains(where: { $0.types.contains(where: DictationContext.secretTypes.contains) }) else { return items }
+        for item in items {
+            item.setData(Data(), forType: transientType)
+            item.setData(Data(), forType: restoredType)
+        }
+        return items
     }
 
     static func clipboardItems(_ pasteboard: NSPasteboard, pending: (items: [NSPasteboardItem], changeCount: Int)?) -> [NSPasteboardItem] {
